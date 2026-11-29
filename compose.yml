@@ -40,21 +40,5 @@ services:
       timeout: 3s
       retries: 10
 
-  k6:
-    image: grafana/k6:1.4.2
-    profiles: [benchmark]
-    environment:
-      BASE_URL: http://app:8080
-      ADMIN_EMAIL: ${TICKETFLOW_ADMIN_EMAIL:-}
-      ADMIN_PASSWORD: ${TICKETFLOW_ADMIN_PASSWORD:-}
-      REQUESTS: ${BENCH_REQUESTS:-1000}
-      CAPACITY: ${BENCH_CAPACITY:-100}
-      VUS: ${BENCH_VUS:-50}
-    volumes:
-      - ./benchmarks:/benchmarks:ro
-    depends_on:
-      app:
-        condition: service_healthy
-
 volumes:
   postgres_data:

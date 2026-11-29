@@ -7,13 +7,11 @@
 ```bash
 docker compose up -d postgres
 ./mvnw package -DskipTests
-experiments/jdbc-reservation/run.sh naive
-experiments/jdbc-reservation/run.sh atomic 1000 50 100 1
-experiments/jdbc-reservation/run.sh pessimistic 1000 50 100 1
-experiments/jdbc-reservation/run.sh optimistic 1000 50 100 1
+java -cp "$HOME/.m2/repository/org/postgresql/postgresql/42.7.11/postgresql-42.7.11.jar" \
+  src/test/java/com/ticketflow/lab/LabMain.java atomic 1000 50 100 1
 ```
 
-Аргументы после стратегии задают число запросов, число потоков, вместимость одного мероприятия и число мероприятий. Для параметров подключения используются `DB_URL` и переменные `POSTGRES_*` из окружения. Лаборатория работает с отдельной схемой `ticketflow_lab`.
+Стратегии `naive`, `atomic`, `pessimistic` и `optimistic` выбираются первым аргументом. Остальные аргументы задают число запросов, число потоков, вместимость одного мероприятия и число мероприятий. Для подключения используются `DB_URL` и переменные `POSTGRES_*` из окружения. Лаборатория работает со схемой `ticketflow_lab`.
 
 | Стратегия | Поведение |
 | --- | --- |

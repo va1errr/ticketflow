@@ -2,9 +2,9 @@
 
 Backend-сервис конкурентного бронирования билетов. Пользователь может найти мероприятие, удержать билеты и подтвердить тестовую оплату. Администратор управляет продажами и видит статистику.
 
-**Java 25 · Spring Boot · PostgreSQL · JDBC / JPA · Flyway · Testcontainers · k6**
+**Java 25 · Spring Boot · PostgreSQL · JDBC / JPA · Flyway · Testcontainers**
 
-В нагрузочном сценарии на 100 билетов сервис обработал 1000 запросов: 100 созданных броней, 900 бизнес-отказов, нулевой остаток и 0 технических ошибок. [Условия и результаты измерений](docs/performance.md).
+Интеграционный тест отправляет 1000 HTTP-запросов на 100 билетов и проверяет 100 созданных броней, 900 бизнес-отказов и нулевой остаток. [Условия и результаты](docs/performance.md).
 
 ## Запуск
 
@@ -18,7 +18,7 @@ docker compose up --build -d
 
 ## Пример
 
-В Swagger войди через `POST /api/v1/auth/login`, создай мероприятие и открой продажи. Зарегистрируй покупателя, затем отправь запрос с его JWT и ключом идемпотентности.
+В Swagger получи JWT администратора через `POST /api/v1/auth/login`, вставь его в `Authorize`, создай мероприятие и открой продажи. Затем зарегистрируй покупателя, замени JWT в `Authorize` и отправь запрос с ключом идемпотентности.
 
 ```http
 POST /api/v1/reservations
@@ -29,15 +29,14 @@ Content-Type: application/json
 {"eventId":1,"quantity":2}
 ```
 
-Бронь действует 15 минут. `POST /api/v1/reservations/{id}/pay` подтверждает тестовую оплату. `POST /api/v1/reservations/{id}/cancel` возвращает билеты. Скрипт `python3 scripts/demo.py` выполняет сценарий целиком с учётными данными администратора из окружения.
+Бронь действует 15 минут. `POST /api/v1/reservations/{id}/pay` подтверждает тестовую оплату. `POST /api/v1/reservations/{id}/cancel` возвращает билеты.
 
 ## Проверка
 
 ```bash
 ./mvnw verify
-docker compose --profile benchmark run --rm k6 run /benchmarks/reservations.js
 ```
 
-Для тестов нужны JDK 25 и Docker. Для k6 нужны запущенное приложение и данные администратора в `.env`.
+Для тестов нужны JDK 25 и Docker.
 
 [Архитектура и API](docs/architecture.md) · [Конкурентность и JDBC-лаборатория](docs/concurrency.md) · [Нагрузочные эксперименты](docs/performance.md)

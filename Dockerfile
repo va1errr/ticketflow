@@ -11,7 +11,7 @@ FROM eclipse-temurin:25-jre-jammy
 RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=build /app/target/ticketflow-1.0.0.jar ticketflow.jar
+COPY --from=build /app/target/ticketflow-*.jar ticketflow.jar
 
 USER 10001:10001
 EXPOSE 8080
