@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: ticketflow
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/${POSTGRES_DB:postgres}}
+    username: ${POSTGRES_USER:postgres}
+    password: ${POSTGRES_PASSWORD:postgres}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      connection-timeout: 4000
+      connection-init-sql: SET lock_timeout = '3s'
+      data-source-properties:
+        connectTimeout: 4
+        socketTimeout: 15
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  sql:
+    init:
+      mode: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+ticketflow:
+  jwt:
+    secret: ${TICKETFLOW_JWT_SECRET:}
+    ttl: ${TICKETFLOW_JWT_TTL:PT1H}
+  admin:
+    email: ${TICKETFLOW_ADMIN_EMAIL:}
+    password: ${TICKETFLOW_ADMIN_PASSWORD:}
+  reservation:
+    ttl: ${TICKETFLOW_RESERVATION_TTL:PT15M}
+    expiration-enabled: ${TICKETFLOW_EXPIRATION_ENABLED:true}
+    expiration-delay: ${TICKETFLOW_EXPIRATION_DELAY:PT30S}
