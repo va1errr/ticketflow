@@ -31,6 +31,14 @@ Content-Type: application/json
 
 Бронь действует 15 минут. `POST /api/v1/reservations/{id}/pay` подтверждает тестовую оплату. `POST /api/v1/reservations/{id}/cancel` возвращает билеты.
 
+**Маршруты бронирования в Swagger**
+
+![Swagger UI с маршрутами бронирования TicketFlow](docs/images/swagger-overview.jpg)
+
+**Ответ каталога после брони двух билетов**
+
+![HTTP 200 для мероприятия, доступно 98 из 100 билетов](docs/images/swagger-event-response.jpg)
+
 ## Проверка
 
 ```bash
