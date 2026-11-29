@@ -91,14 +91,16 @@ class TicketFlowTest {
     @Test
     void oneThousandRequestsCannotOversellAnEvent() throws Exception {
         long event = event(100);
-        long user = user();
+        String buyer = token("register", UUID.randomUUID() + "@ticketflow.test", "buyer-password");
+        String body = "{\"eventId\":%d,\"quantity\":1}".formatted(event);
         var results = parallel(1_000, index -> {
-            try {
-                reservations.create(user, "load-" + index, new ReservationRequest(event, 1));
+            HttpRequest request = request("POST", "/reservations", body, buyer, "load-" + index);
+            var response = http.sendAsync(request, HttpResponse.BodyHandlers.ofString()).join();
+            if (response.statusCode() == 201) {
                 return "CREATED";
-            } catch (ApiException exception) {
-                return exception.code();
             }
+            assertThat(response.statusCode()).isEqualTo(409);
+            return read(response).path("code").asText();
         });
 
         assertThat(results.stream().filter("CREATED"::equals)).hasSize(100);
