@@ -9,9 +9,11 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
 public class ApiErrors {
@@ -31,7 +33,8 @@ public class ApiErrors {
         return problem;
     }
 
-    @ExceptionHandler({HandlerMethodValidationException.class, HttpMessageNotReadableException.class})
+    @ExceptionHandler({HandlerMethodValidationException.class, HttpMessageNotReadableException.class,
+            MissingRequestHeaderException.class, MethodArgumentTypeMismatchException.class})
     ProblemDetail invalidRequest() {
         return problem(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Проверьте формат и параметры запроса");
     }

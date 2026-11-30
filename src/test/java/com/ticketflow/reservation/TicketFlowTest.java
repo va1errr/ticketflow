@@ -300,6 +300,22 @@ class TicketFlowTest {
     }
 
     @Test
+    void invalidParametersAndMissingKeyReturnProblemDetails() throws Exception {
+        String buyer = token("register", UUID.randomUUID() + "@ticketflow.test", "buyer-password");
+        var responses = List.of(
+                send("GET", "/events?page=first", null, null, null),
+                send("GET", "/reservations/invalid-id", null, buyer, null),
+                send("POST", "/reservations", "{\"eventId\":1,\"quantity\":1}", buyer, null));
+
+        for (var response : responses) {
+            assertThat(response.statusCode()).isEqualTo(400);
+            assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+                    .startsWith("application/problem+json");
+            assertThat(read(response).path("code").asText()).isEqualTo("INVALID_REQUEST");
+        }
+    }
+
+    @Test
     void httpWorkflowChecksRolesOwnershipAndAResponseLostAfterCommit() throws Exception {
         String admin = token("login", "admin@ticketflow.test", "test-admin-password");
         String buyer = token("register", UUID.randomUUID() + "@ticketflow.test", "buyer-password");
