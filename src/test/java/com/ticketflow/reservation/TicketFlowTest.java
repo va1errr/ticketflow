@@ -22,6 +22,7 @@ import javax.crypto.SecretKey;
 import com.ticketflow.TicketFlowApplication;
 import com.ticketflow.common.ApiException;
 import io.jsonwebtoken.Jwts;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -150,13 +151,48 @@ class TicketFlowTest {
     }
 
     @Test
+    void bookingMetricsDistinguishNewRequestsFromReplays() throws Exception {
+        String admin = token("login", "admin@ticketflow.test", "test-admin-password");
+        String buyer = token("register", UUID.randomUUID() + "@ticketflow.test", "buyer-password");
+        long event = event(1);
+        String body = "{\"eventId\":%d,\"quantity\":1}".formatted(event);
+        double createdBefore = bookingCount("created");
+        double rejectedBefore = bookingCount("rejected");
+        double replayedBefore = bookingCount("replayed");
+        double conflictsBefore = bookingCount("conflict");
+
+        assertThat(send("POST", "/reservations", body, buyer, "last").statusCode()).isEqualTo(201);
+        assertThat(send("POST", "/reservations", body, buyer, "last").statusCode()).isEqualTo(201);
+        assertThat(send("POST", "/reservations", body, buyer, "sold-out").statusCode()).isEqualTo(409);
+        assertThat(send("POST", "/reservations", body, buyer, "sold-out").statusCode()).isEqualTo(409);
+        String changed = "{\"eventId\":%d,\"quantity\":2}".formatted(event);
+        assertThat(send("POST", "/reservations", changed, buyer, "last").statusCode()).isEqualTo(409);
+
+        assertThat(bookingCount("created")).isEqualTo(createdBefore + 1);
+        assertThat(bookingCount("rejected")).isEqualTo(rejectedBefore + 1);
+        assertThat(bookingCount("replayed")).isEqualTo(replayedBefore + 2);
+        assertThat(bookingCount("conflict")).isEqualTo(conflictsBefore + 1);
+        var metrics = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                + "/actuator/metrics/ticketflow.reservations.requests?tag=outcome:replayed"));
+        assertThat(http.send(metrics.build(), HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
+        metrics.setHeader("Authorization", "Bearer " + buyer);
+        assertThat(http.send(metrics.build(), HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(403);
+        metrics.setHeader("Authorization", "Bearer " + admin);
+        var response = http.send(metrics.build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(read(response).path("measurements").get(0).path("value").asDouble()).isEqualTo(replayedBefore + 2);
+    }
+
+    @Test
     void failedInsertRollsBackTicketsAndTheIdempotencyKey() {
         long event = event(2);
         long user = user();
+        double before = bookingCount("created");
         jdbc.sql("ALTER TABLE reservations ADD CONSTRAINT failing_event CHECK (event_id <> " + event + ")").update();
         try {
             assertThatThrownBy(() -> reservations.create(user, "rollback", new ReservationRequest(event, 1)))
                     .isInstanceOf(DataIntegrityViolationException.class);
+            assertThat(bookingCount("created")).isEqualTo(before);
             assertThat(available(event)).isEqualTo(2);
             assertThat(countReservations(event)).isZero();
             assertThat(jdbc.sql("SELECT count(*) FROM idempotency_keys WHERE user_id = :id")
@@ -300,6 +336,22 @@ class TicketFlowTest {
     }
 
     @Test
+    void invalidParametersAndMissingKeyReturnProblemDetails() throws Exception {
+        String buyer = token("register", UUID.randomUUID() + "@ticketflow.test", "buyer-password");
+        var responses = List.of(
+                send("GET", "/events?page=first", null, null, null),
+                send("GET", "/reservations/invalid-id", null, buyer, null),
+                send("POST", "/reservations", "{\"eventId\":1,\"quantity\":1}", buyer, null));
+
+        for (var response : responses) {
+            assertThat(response.statusCode()).isEqualTo(400);
+            assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+                    .startsWith("application/problem+json");
+            assertThat(read(response).path("code").asText()).isEqualTo("INVALID_REQUEST");
+        }
+    }
+
+    @Test
     void httpWorkflowChecksRolesOwnershipAndAResponseLostAfterCommit() throws Exception {
         String admin = token("login", "admin@ticketflow.test", "test-admin-password");
         String buyer = token("register", UUID.randomUUID() + "@ticketflow.test", "buyer-password");
@@ -353,6 +405,10 @@ class TicketFlowTest {
         assertThat(send("POST", "/admin/events/" + event + "/close", null, admin, null).statusCode()).isEqualTo(200);
         assertThat(send("POST", "/reservations", request, buyer, "closed").statusCode()).isEqualTo(409);
         assertCapacity(event);
+    }
+
+    private double bookingCount(String outcome) {
+        return app.getBean(MeterRegistry.class).counter("ticketflow.reservations.requests", "outcome", outcome).count();
     }
 
     private long event(int capacity) {

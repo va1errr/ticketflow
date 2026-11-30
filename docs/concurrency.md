@@ -6,8 +6,8 @@
 
 ```bash
 docker compose up -d postgres
-./mvnw package -DskipTests
-java -cp "$HOME/.m2/repository/org/postgresql/postgresql/42.7.11/postgresql-42.7.11.jar" \
+./mvnw dependency:build-classpath -DincludeArtifactIds=postgresql -Dmdep.outputFile=target/lab-classpath
+java -cp "$(cat target/lab-classpath)" \
   src/test/java/com/ticketflow/lab/LabMain.java atomic 1000 50 100 1
 ```
 

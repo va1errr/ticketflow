@@ -12,6 +12,7 @@ import com.ticketflow.common.ApiException;
 import com.ticketflow.common.PageResponse;
 import com.ticketflow.payment.Payment;
 import com.ticketflow.payment.PaymentService;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -24,15 +25,17 @@ public class ReservationService {
     private final IdempotencyRepository idempotency;
     private final PaymentService payments;
     private final ReservationTransactions transactions;
+    private final MeterRegistry metrics;
     private final long ttlMillis;
 
     public ReservationService(ReservationRepository reservations, IdempotencyRepository idempotency,
-                              PaymentService payments, ReservationTransactions transactions,
+                              PaymentService payments, ReservationTransactions transactions, MeterRegistry metrics,
                               @Value("${ticketflow.reservation.ttl}") Duration ttl) {
         this.reservations = reservations;
         this.idempotency = idempotency;
         this.payments = payments;
         this.transactions = transactions;
+        this.metrics = metrics;
         this.ttlMillis = ttl.toMillis();
         if (ttlMillis <= 0) {
             throw new IllegalArgumentException("Срок брони должен быть положительным");
@@ -42,6 +45,7 @@ public class ReservationService {
     public Reservation create(long userId, String key, ReservationRequest request) {
         String hash = hash(request);
         Creation result = transactions.run(() -> createInTransaction(userId, key, hash, request));
+        metrics.counter("ticketflow.reservations.requests", "outcome", result.outcome()).increment();
         if (result.error() != null) {
             throw result.error().exception();
         }
@@ -52,13 +56,12 @@ public class ReservationService {
         if (!idempotency.claim(userId, key, hash)) {
             var previous = idempotency.find(userId, key);
             if (!previous.hash().equals(hash)) {
-                throw new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT",
-                        "Ключ уже использован с другими параметрами");
+                return new Creation(null, CreationError.IDEMPOTENCY_CONFLICT, "conflict");
             }
             if (previous.errorCode() != null) {
-                return new Creation(null, CreationError.valueOf(previous.errorCode()));
+                return new Creation(null, CreationError.valueOf(previous.errorCode()), "replayed");
             }
-            return new Creation(reservations.findById(previous.reservationId()).orElseThrow().asCreated(), null);
+            return new Creation(reservations.findById(previous.reservationId()).orElseThrow().asCreated(), null, "replayed");
         }
 
         long eventId = request.eventId();
@@ -68,13 +71,13 @@ public class ReservationService {
             CreationError error = reservations.eventExists(eventId)
                     ? CreationError.TICKETS_UNAVAILABLE : CreationError.EVENT_NOT_FOUND;
             idempotency.saveResult(userId, key, null, error.name());
-            return new Creation(null, error);
+            return new Creation(null, error, "rejected");
         }
 
         BigDecimal totalPrice = price.get().multiply(BigDecimal.valueOf(quantity));
         Reservation reservation = reservations.insert(userId, eventId, quantity, totalPrice, ttlMillis);
         idempotency.saveResult(userId, key, reservation.id(), null);
-        return new Creation(reservation, null);
+        return new Creation(reservation, null, "created");
     }
 
     public Reservation get(long userId, UUID id) {
@@ -142,10 +145,11 @@ public class ReservationService {
         }
     }
 
-    private record Creation(Reservation reservation, CreationError error) {
+    private record Creation(Reservation reservation, CreationError error, String outcome) {
     }
 
     private enum CreationError {
+        IDEMPOTENCY_CONFLICT(HttpStatus.CONFLICT, "Ключ уже использован с другими параметрами"),
         EVENT_NOT_FOUND(HttpStatus.NOT_FOUND, "Мероприятие не найдено"),
         TICKETS_UNAVAILABLE(HttpStatus.CONFLICT, "Билеты недоступны");
 
